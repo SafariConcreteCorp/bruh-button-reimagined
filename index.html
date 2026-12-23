@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Bruh Button Reimagined</title>
-<meta name="claude:search" content="A soundboard toy with one giant red button that says bruh out loud when pressed. Pick a voice (classic, deep, tiny or long) or load your own sound file, and watch the press counter climb. Bright yellow page with a chunky red arcade-style push button. Also known as a bruh button or meme sound button.">
+<meta name="claude:search" content="A soundboard toy with one giant red button that says bruh out loud when pressed. Load your own sound file to use instead, and watch the press counter climb. Bright yellow page with a chunky red arcade-style push button. Also known as a bruh button or meme sound button.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#ffc917">
 <link rel="manifest" href="manifest.webmanifest">
@@ -63,11 +63,8 @@ input:checked+label{background:var(--ink);color:var(--paper)}
 
   <div>
     <fieldset id="voices">
-      <legend>Voice</legend>
-      <input type="radio" name="v" id="v-classic" value="classic" checked><label for="v-classic">Classic</label>
-      <input type="radio" name="v" id="v-deep" value="deep"><label for="v-deep">Deep</label>
-      <input type="radio" name="v" id="v-tiny" value="tiny"><label for="v-tiny">Tiny</label>
-      <input type="radio" name="v" id="v-long" value="long"><label for="v-long">Long</label>
+      <legend id="pick" hidden>Sound</legend>
+      <input type="radio" name="v" id="v-classic" value="classic" checked hidden><label for="v-classic" id="classicLabel" hidden>Classic</label>
       <input type="radio" name="v" id="v-mine" value="mine" hidden><label for="v-mine" id="mineLabel" hidden>Mine</label>
       <input type="file" id="file" accept="audio/*"><label class="file" for="file">Use my own sound</label>
     </fieldset>
@@ -84,68 +81,6 @@ const store = {
 };
 
 // ---------- Sound ----------
-// pitch: voice frequency in Hz, size: vocal tract scale (formants), len: seconds
-const VOICES = {
-  deep: { pitch: 70, size: 0.82, len: 0.8 },
-  tiny: { pitch: 250, size: 1.5, len: 0.4 },
-  long: { pitch: 108, size: 0.97, len: 2 },
-};
-
-// Synthesizes "bruh": a lip burst, an r-coloured glide, an "uh", then a breath.
-function synthBruh(ctx, out, { pitch, size, len }, t = ctx.currentTime) {
-  const end = t + len, vowel = t + 0.13;
-  const master = ctx.createGain();
-  master.gain.value = 1.1;
-  master.connect(out);
-
-  const buzz = ctx.createOscillator();
-  buzz.type = 'sawtooth';
-  buzz.frequency.setValueAtTime(pitch * 0.95, t);
-  buzz.frequency.linearRampToValueAtTime(pitch * 1.08, vowel);
-  buzz.frequency.exponentialRampToValueAtTime(pitch * 0.66, end);
-
-  const noise = ctx.createBufferSource();
-  const buf = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * (len + 0.2)), ctx.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  noise.buffer = buf;
-
-  const voice = ctx.createGain();
-  voice.gain.setValueAtTime(0.0001, t);
-  voice.gain.exponentialRampToValueAtTime(0.5, t + 0.03);
-  voice.gain.linearRampToValueAtTime(1, vowel);
-  voice.gain.setValueAtTime(1, t + len * 0.55);
-  voice.gain.exponentialRampToValueAtTime(0.001, end);
-
-  const breath = ctx.createGain();
-  breath.gain.setValueAtTime(0.25, t);
-  breath.gain.exponentialRampToValueAtTime(0.01, t + 0.03);
-  breath.gain.setValueAtTime(0.01, t + len * 0.5);
-  breath.gain.linearRampToValueAtTime(0.16, t + len * 0.85);
-  breath.gain.linearRampToValueAtTime(0, end + 0.12);
-
-  buzz.connect(voice);
-  noise.connect(breath);
-
-  // Formants as [on the r, on the vowel, bandwidth Q, level]; the low third one makes the r.
-  for (const [r, uh, q, level] of [[330, 640, 6, 1.5], [1000, 1190, 9, 0.9], [1500, 2400, 11, 0.45]]) {
-    const f = ctx.createBiquadFilter(), g = ctx.createGain();
-    f.type = 'bandpass';
-    f.Q.value = q;
-    f.frequency.setValueAtTime(r * 0.8 * size, t);
-    f.frequency.linearRampToValueAtTime(r * size, t + 0.05);
-    f.frequency.linearRampToValueAtTime(uh * size, vowel + 0.05);
-    f.frequency.linearRampToValueAtTime(uh * 0.9 * size, end);
-    g.gain.value = level;
-    voice.connect(f);
-    breath.connect(f);
-    f.connect(g).connect(master);
-  }
-
-  buzz.start(t); buzz.stop(end);
-  noise.start(t); noise.stop(end + 0.15);
-}
-
 // Classic models a voice sample by sample: uneven vocal cord pulses and breath,
 // shaped by five mouth resonances. Every press comes out slightly different.
 function voiceBruh(rate) {
@@ -229,7 +164,6 @@ let mineBuffer = null;
 async function play() {
   const v = document.querySelector('[name=v]:checked').value;
   audio();
-  if (VOICES[v]) return synthBruh(ctx, bus, VOICES[v]);
   const s = ctx.createBufferSource();
   if (v === 'mine') {
     s.buffer = mineBuffer ??= await ctx.decodeAudioData(await mine.arrayBuffer());
@@ -250,7 +184,7 @@ function show() {
   store.set('bruh.count', n);
 }
 function press() {
-  play().catch(() => { $('msg').textContent = "That sound wouldn't play. Try another voice."; });
+  play().catch(() => { $('msg').textContent = "That sound wouldn't play. Try a different one."; });
   n++;
   show();
   const b = document.createElement('b');
@@ -290,7 +224,10 @@ async function loadMine() {
   const r = (await db()).transaction('s').objectStore('s').get('mine');
   return new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 }
-function showMine() { $('v-mine').hidden = $('mineLabel').hidden = false; }
+// With a second sound to choose from, the picker appears
+function showMine() {
+  for (const id of ['pick', 'v-classic', 'classicLabel', 'v-mine', 'mineLabel']) $(id).hidden = false;
+}
 
 $('file').onchange = async e => {
   const f = e.target.files[0];
@@ -318,7 +255,6 @@ $('voices').addEventListener('change', e => {
 });
 
 const saved = store.get('bruh.voice');
-if (Object.hasOwn(VOICES, saved ?? '')) $('v-' + saved).checked = true;
 loadMine().then(f => {
   if (!f || mine) return;
   mine = f;

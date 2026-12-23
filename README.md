@@ -2,7 +2,7 @@
 
 One big red button. Press it, it says bruh.
 
-- Four voices: Classic, Deep, Tiny and Long, all synthesized in the browser
+- The voice is synthesized in the browser, and every press comes out slightly different
 - Use your own sound file; it stays in your browser
 - Press counter that remembers your total
 - Space bar works too
